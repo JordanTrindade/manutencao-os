@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatBRL, formatDateTimeBR } from "@/lib/format";
 import type { ServiceOrder } from "@/lib/types";
 
@@ -30,6 +30,23 @@ export function OrderList({
   const [orders, setOrders] = useState(initialOrders);
   const [status, setStatus] = useState<StatusFilter>("todas");
   const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/orders?q=${encodeURIComponent(initialQuery.trim())}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("list"))))
+      .then((data: ServiceOrder[]) => {
+        if (!cancelled && Array.isArray(data)) setOrders(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [initialQuery]);
 
   const counts = useMemo(() => {
     return {

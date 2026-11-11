@@ -124,7 +124,7 @@ export function OrderForm({
       .catch(() => setError("Não foi possível carregar o catálogo de peças."));
   }, [initialParts.length]);
 
-  const subtypes = EQUIPMENT_SUBTYPES[form.equipment_type];
+  const subtypes = EQUIPMENT_SUBTYPES[form.equipment_type] ?? [];
 
   const partsTotal = useMemo(
     () => form.parts.reduce((sum, p) => sum + p.part_price * p.quantity, 0),
