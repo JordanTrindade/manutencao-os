@@ -11,9 +11,9 @@ export default async function OsDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const order = getOrder(Number(id));
+  const order = await getOrder(Number(id));
   if (!order) notFound();
-  const parts = listParts();
+  const parts = await listParts();
 
   return (
     <div>

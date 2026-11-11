@@ -8,7 +8,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const order = getOrder(Number(id));
+  const order = await getOrder(Number(id));
   if (!order) {
     return NextResponse.json({ error: "OS não encontrada." }, { status: 404 });
   }
@@ -33,7 +33,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
       );
     }
 
-    const order = updateOrder(Number(id), body);
+    const order = await updateOrder(Number(id), body);
     if (!order) {
       return NextResponse.json({ error: "OS não encontrada." }, { status: 404 });
     }
@@ -46,7 +46,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
 export async function DELETE(_request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const ok = deleteOrder(Number(id));
+  const ok = await deleteOrder(Number(id));
   if (!ok) {
     return NextResponse.json({ error: "OS não encontrada." }, { status: 404 });
   }

@@ -7,7 +7,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const part = getPart(Number(id));
+  const part = await getPart(Number(id));
   if (!part) {
     return NextResponse.json({ error: "Peça não encontrada." }, { status: 404 });
   }
@@ -28,7 +28,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Preço inválido." }, { status: 400 });
     }
 
-    const part = updatePart(Number(id), name, price);
+    const part = await updatePart(Number(id), name, price);
     if (!part) {
       return NextResponse.json({ error: "Peça não encontrada." }, { status: 404 });
     }
@@ -41,7 +41,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
 export async function DELETE(_request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const ok = deletePart(Number(id));
+  const ok = await deletePart(Number(id));
   if (!ok) {
     return NextResponse.json({ error: "Peça não encontrada." }, { status: 404 });
   }

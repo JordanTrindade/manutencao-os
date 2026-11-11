@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q") || undefined;
-  return NextResponse.json(listOrders(q));
+  return NextResponse.json(await listOrders(q));
 }
 
 export async function POST(request: NextRequest) {
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const order = createOrder(body);
+    const order = await createOrder(body);
     return NextResponse.json(order, { status: 201 });
   } catch (error) {
     console.error(error);

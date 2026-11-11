@@ -10,7 +10,7 @@ export default async function HomePage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q } = await searchParams;
-  const orders = listOrders(q);
+  const orders = await listOrders(q);
 
   return (
     <div>

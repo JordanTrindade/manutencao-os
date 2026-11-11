@@ -3,8 +3,8 @@ import { listParts } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function PecasPage() {
-  const parts = listParts();
+export default async function PecasPage() {
+  const parts = await listParts();
 
   return (
     <div>

@@ -1,6 +1,4 @@
-import fs from "fs";
-import os from "os";
-import path from "path";
+import "server-only";
 import type {
   OrderPart,
   OrderPartInput,
@@ -8,289 +6,275 @@ import type {
   ServiceOrder,
   ServiceOrderInput,
 } from "./types";
+import { getSupabase } from "./supabase";
 
-// Na Vercel o diretório da função (/var/task) é somente leitura.
-// /tmp aceita escrita, mas some quando a instância esfria.
-const DATA_DIR = process.env.VERCEL
-  ? path.join(os.tmpdir(), "manutencao-os")
-  : path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "manutencao.json");
-
-let memoryOnly = false;
-
-type Store = {
-  nextPartId: number;
-  nextOrderId: number;
-  nextOrderPartId: number;
-  parts: Part[];
-  orders: ServiceOrder[];
+type PartRow = {
+  id: number;
+  name: string;
+  price: number | string;
+  created_at: string;
+  updated_at: string;
 };
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __manutencaoStore: Store | undefined;
+type OrderPartRow = {
+  id: number;
+  order_id: number;
+  part_id: number | null;
+  part_name: string;
+  part_price: number | string;
+  quantity: number;
+};
+
+type OrderRow = Omit<ServiceOrder, "parts" | "signature_data"> & {
+  signature_data: string | null;
+  order_parts: OrderPartRow[] | null;
+};
+
+const ORDER_SELECT = `
+  id,
+  serial_number,
+  equipment_type,
+  equipment_subtype,
+  accessories,
+  service_type,
+  client_name,
+  client_cnpj,
+  quote_number,
+  responsible_phone,
+  problem_description,
+  solution_notes,
+  signature_data,
+  pickup_name,
+  pickup_rg,
+  pickup_date,
+  delivery_name,
+  delivery_rg,
+  delivery_date,
+  status,
+  created_at,
+  updated_at,
+  order_parts (
+    id,
+    order_id,
+    part_id,
+    part_name,
+    part_price,
+    quantity
+  )
+`;
+
+function num(value: number | string | null | undefined): number {
+  return Number(value ?? 0);
 }
 
-const SAMPLE_PARTS: Array<[string, number]> = [
-  ["Fonte 12V 3A", 89.9],
-  ["Leitor biométrico", 320.0],
-  ["Placa controladora", 450.0],
-  ["Display LCD 2.4\"", 75.5],
-  ["Cabo RJ45 3m", 25.0],
-  ["Sensor facial", 580.0],
-  ["Rolamento catraca", 42.0],
-  ["Mola retorno", 18.5],
-];
-
-function emptyStore(): Store {
+function mapPart(row: PartRow): Part {
   return {
-    nextPartId: 1,
-    nextOrderId: 1,
-    nextOrderPartId: 1,
-    parts: [],
-    orders: [],
+    id: num(row.id),
+    name: row.name,
+    price: num(row.price),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 }
 
-function seed(store: Store) {
-  if (store.parts.length > 0) return;
-  const now = new Date().toISOString();
-  for (const [name, price] of SAMPLE_PARTS) {
-    store.parts.push({
-      id: store.nextPartId++,
-      name,
-      price,
-      created_at: now,
-      updated_at: now,
-    });
-  }
+function mapOrderPart(row: OrderPartRow): OrderPart {
+  return {
+    id: num(row.id),
+    order_id: num(row.order_id),
+    part_id: row.part_id == null ? null : num(row.part_id),
+    part_name: row.part_name,
+    part_price: num(row.part_price),
+    quantity: Math.max(1, num(row.quantity)),
+  };
 }
 
-function loadStore(): Store {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-
-    if (!fs.existsSync(DB_PATH)) {
-      const store = emptyStore();
-      seed(store);
-      persist(store);
-      return store;
-    }
-
-    const raw = fs.readFileSync(DB_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Store;
-    const store: Store = {
-      nextPartId: parsed.nextPartId ?? 1,
-      nextOrderId: parsed.nextOrderId ?? 1,
-      nextOrderPartId: parsed.nextOrderPartId ?? 1,
-      parts: parsed.parts ?? [],
-      orders: parsed.orders ?? [],
-    };
-    seed(store);
-    return store;
-  } catch (error) {
-    console.error("Disco indisponível; dados ficam só na memória desta instância.", error);
-    memoryOnly = true;
-    const store = emptyStore();
-    seed(store);
-    return store;
-  }
-}
-
-function persist(store: Store) {
-  if (memoryOnly) return;
-  try {
-    const tmp = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(store));
-    fs.renameSync(tmp, DB_PATH);
-  } catch (error) {
-    console.error("Falha ao gravar o JSON; seguindo só em memória.", error);
-    memoryOnly = true;
-  }
-}
-
-function getStore(): Store {
-  if (!globalThis.__manutencaoStore) {
-    globalThis.__manutencaoStore = loadStore();
-  }
-  return globalThis.__manutencaoStore;
-}
-
-function save() {
-  persist(getStore());
-}
-
-function cloneOrder(order: ServiceOrder): ServiceOrder {
+function mapOrder(row: OrderRow): ServiceOrder {
+  const { order_parts, ...order } = row;
   return {
     ...order,
-    parts: (order.parts ?? []).map((part) => ({ ...part })),
+    id: num(order.id),
+    signature_data: order.signature_data ?? null,
+    parts: (order_parts ?? [])
+      .map(mapOrderPart)
+      .sort((a, b) => a.id - b.id),
   };
 }
 
-export function listParts(): Part[] {
-  return getStore()
-    .parts
-    .map((part) => ({ ...part }))
-    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
-}
-
-export function getPart(id: number): Part | undefined {
-  const part = getStore().parts.find((item) => item.id === id);
-  return part ? { ...part } : undefined;
-}
-
-export function createPart(name: string, price: number): Part {
-  const store = getStore();
-  const now = new Date().toISOString();
-  const part: Part = {
-    id: store.nextPartId++,
-    name: name.trim(),
-    price,
-    created_at: now,
+function orderPayload(input: ServiceOrderInput, now: string) {
+  return {
+    serial_number: input.serial_number.trim(),
+    equipment_type: input.equipment_type,
+    equipment_subtype: input.equipment_subtype,
+    accessories: input.accessories?.trim() || "",
+    service_type: input.service_type,
+    client_name: input.client_name.trim(),
+    client_cnpj: input.client_cnpj?.trim() || "",
+    quote_number: input.quote_number?.trim() || "",
+    responsible_phone: input.responsible_phone?.trim() || "",
+    problem_description: input.problem_description?.trim() || "",
+    solution_notes: input.solution_notes?.trim() || "",
+    signature_data: input.signature_data ?? null,
+    pickup_name: input.pickup_name?.trim() || "",
+    pickup_rg: input.pickup_rg?.trim() || "",
+    pickup_date: input.pickup_date || "",
+    delivery_name: input.delivery_name?.trim() || "",
+    delivery_rg: input.delivery_rg?.trim() || "",
+    delivery_date: input.delivery_date || "",
+    status: input.status || "aberta",
     updated_at: now,
   };
-  store.parts.push(part);
-  save();
-  return { ...part };
 }
 
-export function updatePart(id: number, name: string, price: number): Part | null {
-  const store = getStore();
-  const part = store.parts.find((item) => item.id === id);
-  if (!part) return null;
-  part.name = name.trim();
-  part.price = price;
-  part.updated_at = new Date().toISOString();
-  save();
-  return { ...part };
+function partRows(orderId: number, parts: OrderPartInput[] = []) {
+  return parts.map((part) => ({
+    order_id: orderId,
+    part_id: part.part_id,
+    part_name: part.part_name,
+    part_price: part.part_price,
+    quantity: Math.max(1, part.quantity || 1),
+  }));
 }
 
-export function deletePart(id: number): boolean {
-  const store = getStore();
-  const index = store.parts.findIndex((item) => item.id === id);
-  if (index < 0) return false;
-  store.parts.splice(index, 1);
-  for (const order of store.orders) {
-    for (const part of order.parts ?? []) {
-      if (part.part_id === id) part.part_id = null;
-    }
-  }
-  save();
+async function replaceOrderParts(orderId: number, parts: OrderPartInput[]) {
+  const supabase = getSupabase();
+  const removed = await supabase.from("order_parts").delete().eq("order_id", orderId);
+  if (removed.error) throw removed.error;
+  if (parts.length === 0) return;
+  const inserted = await supabase.from("order_parts").insert(partRows(orderId, parts));
+  if (inserted.error) throw inserted.error;
+}
+
+export async function listParts(): Promise<Part[]> {
+  const { data, error } = await getSupabase()
+    .from("parts")
+    .select("*")
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as PartRow[]).map(mapPart);
+}
+
+export async function getPart(id: number): Promise<Part | undefined> {
+  const { data, error } = await getSupabase()
+    .from("parts")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapPart(data as PartRow) : undefined;
+}
+
+export async function createPart(name: string, price: number): Promise<Part> {
+  const now = new Date().toISOString();
+  const { data, error } = await getSupabase()
+    .from("parts")
+    .insert({ name: name.trim(), price, created_at: now, updated_at: now })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return mapPart(data as PartRow);
+}
+
+export async function updatePart(
+  id: number,
+  name: string,
+  price: number,
+): Promise<Part | null> {
+  const { data, error } = await getSupabase()
+    .from("parts")
+    .update({
+      name: name.trim(),
+      price,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapPart(data as PartRow) : null;
+}
+
+export async function deletePart(id: number): Promise<boolean> {
+  const existing = await getPart(id);
+  if (!existing) return false;
+  const { error } = await getSupabase().from("parts").delete().eq("id", id);
+  if (error) throw error;
   return true;
 }
 
-export function listOrders(query?: string): ServiceOrder[] {
-  const needle = query?.trim().toLocaleLowerCase("pt-BR") ?? "";
-  return getStore()
-    .orders
-    .filter((order) => {
-      if (!needle) return true;
-      return (
-        order.serial_number.toLocaleLowerCase("pt-BR").includes(needle) ||
-        order.client_name.toLocaleLowerCase("pt-BR").includes(needle)
+export async function listOrders(query?: string): Promise<ServiceOrder[]> {
+  let request = getSupabase()
+    .from("service_orders")
+    .select(ORDER_SELECT)
+    .order("id", { ascending: false });
+
+  const needle = query?.trim() ?? "";
+  if (needle) {
+    const safe = needle.replace(/[%_,]/g, " ").trim();
+    if (safe) {
+      request = request.or(
+        `serial_number.ilike.%${safe}%,client_name.ilike.%${safe}%`,
       );
-    })
-    .sort((a, b) => b.id - a.id)
-    .map(cloneOrder);
+    }
+  }
+
+  const { data, error } = await request;
+  if (error) throw error;
+  return ((data ?? []) as unknown as OrderRow[]).map(mapOrder);
 }
 
-export function getOrder(id: number): ServiceOrder | undefined {
-  const order = getStore().orders.find((item) => item.id === id);
-  return order ? cloneOrder(order) : undefined;
+export async function getOrder(id: number): Promise<ServiceOrder | undefined> {
+  const { data, error } = await getSupabase()
+    .from("service_orders")
+    .select(ORDER_SELECT)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapOrder(data as unknown as OrderRow) : undefined;
 }
 
-function replaceOrderParts(order: ServiceOrder, parts: OrderPartInput[] = []) {
-  const store = getStore();
-  order.parts = parts.map((part) => {
-    const row: OrderPart = {
-      id: store.nextOrderPartId++,
-      order_id: order.id,
-      part_id: part.part_id,
-      part_name: part.part_name,
-      part_price: part.part_price,
-      quantity: Math.max(1, part.quantity || 1),
-    };
-    return row;
-  });
-}
-
-function applyOrderFields(order: ServiceOrder, input: ServiceOrderInput, now: string) {
-  order.serial_number = input.serial_number.trim();
-  order.equipment_type = input.equipment_type;
-  order.equipment_subtype = input.equipment_subtype;
-  order.accessories = input.accessories?.trim() || "";
-  order.service_type = input.service_type;
-  order.client_name = input.client_name.trim();
-  order.client_cnpj = input.client_cnpj?.trim() || "";
-  order.quote_number = input.quote_number?.trim() || "";
-  order.responsible_phone = input.responsible_phone?.trim() || "";
-  order.problem_description = input.problem_description?.trim() || "";
-  order.solution_notes = input.solution_notes?.trim() || "";
-  order.signature_data = input.signature_data ?? order.signature_data;
-  order.pickup_name = input.pickup_name?.trim() || "";
-  order.pickup_rg = input.pickup_rg?.trim() || "";
-  order.pickup_date = input.pickup_date || "";
-  order.delivery_name = input.delivery_name?.trim() || "";
-  order.delivery_rg = input.delivery_rg?.trim() || "";
-  order.delivery_date = input.delivery_date || "";
-  order.status = input.status || order.status;
-  order.updated_at = now;
-}
-
-export function createOrder(input: ServiceOrderInput): ServiceOrder {
-  const store = getStore();
+export async function createOrder(input: ServiceOrderInput): Promise<ServiceOrder> {
   const now = new Date().toISOString();
-  const order: ServiceOrder = {
-    id: store.nextOrderId++,
-    serial_number: "",
-    equipment_type: input.equipment_type,
-    equipment_subtype: input.equipment_subtype,
-    accessories: "",
-    service_type: input.service_type,
-    client_name: "",
-    client_cnpj: "",
-    quote_number: "",
-    responsible_phone: "",
-    problem_description: "",
-    solution_notes: "",
-    signature_data: null,
-    pickup_name: "",
-    pickup_rg: "",
-    pickup_date: "",
-    delivery_name: "",
-    delivery_rg: "",
-    delivery_date: "",
-    status: input.status || "aberta",
-    created_at: now,
-    updated_at: now,
-    parts: [],
-  };
-  applyOrderFields(order, input, now);
-  order.created_at = now;
-  replaceOrderParts(order, input.parts || []);
-  store.orders.push(order);
-  save();
-  return cloneOrder(order);
+  const { data, error } = await getSupabase()
+    .from("service_orders")
+    .insert({ ...orderPayload(input, now), created_at: now })
+    .select("id")
+    .single();
+  if (error) throw error;
+
+  const id = num((data as { id: number }).id);
+  await replaceOrderParts(id, input.parts || []);
+  const order = await getOrder(id);
+  if (!order) throw new Error("OS criada, mas não foi possível relê-la.");
+  return order;
 }
 
-export function updateOrder(id: number, input: ServiceOrderInput): ServiceOrder | null {
-  const store = getStore();
-  const order = store.orders.find((item) => item.id === id);
-  if (!order) return null;
+export async function updateOrder(
+  id: number,
+  input: ServiceOrderInput,
+): Promise<ServiceOrder | null> {
+  const existing = await getOrder(id);
+  if (!existing) return null;
+
   const now = new Date().toISOString();
-  applyOrderFields(order, input, now);
-  if (input.parts) replaceOrderParts(order, input.parts);
-  save();
-  return cloneOrder(order);
+  const payload = orderPayload(input, now);
+  if (input.signature_data === undefined) {
+    payload.signature_data = existing.signature_data;
+  }
+
+  const { error } = await getSupabase()
+    .from("service_orders")
+    .update(payload)
+    .eq("id", id);
+  if (error) throw error;
+
+  if (input.parts) await replaceOrderParts(id, input.parts);
+  return (await getOrder(id)) ?? null;
 }
 
-export function deleteOrder(id: number): boolean {
-  const store = getStore();
-  const index = store.orders.findIndex((item) => item.id === id);
-  if (index < 0) return false;
-  store.orders.splice(index, 1);
-  save();
+export async function deleteOrder(id: number): Promise<boolean> {
+  const existing = await getOrder(id);
+  if (!existing) return false;
+  const { error } = await getSupabase().from("service_orders").delete().eq("id", id);
+  if (error) throw error;
   return true;
 }

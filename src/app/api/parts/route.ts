@@ -4,7 +4,7 @@ import { createPart, listParts } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json(listParts());
+  return NextResponse.json(await listParts());
 }
 
 export async function POST(request: NextRequest) {
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Preço inválido." }, { status: 400 });
     }
 
-    const part = createPart(name, price);
+    const part = await createPart(name, price);
     return NextResponse.json(part, { status: 201 });
   } catch (error) {
     console.error(error);

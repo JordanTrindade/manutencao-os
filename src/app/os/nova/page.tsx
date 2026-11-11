@@ -4,8 +4,8 @@ import { listParts } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function NovaOsPage() {
-  const parts = listParts();
+export default async function NovaOsPage() {
+  const parts = await listParts();
 
   return (
     <div>
