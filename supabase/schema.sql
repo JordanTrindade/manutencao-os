@@ -27,6 +27,8 @@ create table if not exists service_orders (
   delivery_rg text not null default '',
   delivery_date text not null default '',
   status text not null default 'aberta',
+  labor_description text not null default '',
+  labor_amount numeric(12, 2) not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -58,3 +60,9 @@ from (
     ('Mola retorno', 18.50)
 ) as v(name, price)
 where not exists (select 1 from parts);
+
+alter table service_orders
+  add column if not exists labor_description text not null default '';
+
+alter table service_orders
+  add column if not exists labor_amount numeric(12, 2) not null default 0;

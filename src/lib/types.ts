@@ -46,6 +46,8 @@ export interface ServiceOrder {
   delivery_rg: string;
   delivery_date: string;
   status: OrderStatus;
+  labor_description: string;
+  labor_amount: number;
   created_at: string;
   updated_at: string;
   parts?: OrderPart[];
@@ -78,6 +80,8 @@ export interface ServiceOrderInput {
   delivery_rg?: string;
   delivery_date?: string;
   status?: OrderStatus;
+  labor_description?: string;
+  labor_amount?: number;
   parts?: OrderPartInput[];
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SignaturePad } from "@/components/SignaturePad";
 import { ExportPdfButton } from "@/components/ExportPdfButton";
-import { formatBRL, todayISODate } from "@/lib/format";
+import { formatBRL, parseMoney, todayISODate } from "@/lib/format";
 import {
   EQUIPMENT_SUBTYPES,
   SERVICE_TYPES,
@@ -36,6 +36,8 @@ type FormState = {
   delivery_rg: string;
   delivery_date: string;
   status: ServiceOrder["status"];
+  labor_description: string;
+  labor_amount: string;
   parts: OrderPartInput[];
 };
 
@@ -60,6 +62,8 @@ function emptyForm(): FormState {
     delivery_rg: "",
     delivery_date: todayISODate(),
     status: "aberta",
+    labor_description: "",
+    labor_amount: "",
     parts: [],
   };
 }
@@ -85,6 +89,14 @@ function fromOrder(order: ServiceOrder): FormState {
     delivery_rg: order.delivery_rg,
     delivery_date: order.delivery_date,
     status: order.status,
+    labor_description: order.labor_description || "",
+    labor_amount:
+      order.labor_amount > 0
+        ? order.labor_amount.toLocaleString("pt-BR", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        : "",
     parts: (order.parts || []).map((p) => ({
       part_id: p.part_id,
       part_name: p.part_name,
@@ -126,10 +138,12 @@ export function OrderForm({
 
   const subtypes = EQUIPMENT_SUBTYPES[form.equipment_type] ?? [];
 
-  const partsTotal = useMemo(
+  const piecesTotal = useMemo(
     () => form.parts.reduce((sum, p) => sum + p.part_price * p.quantity, 0),
     [form.parts],
   );
+  const laborAmount = parseMoney(form.labor_amount);
+  const grandTotal = piecesTotal + laborAmount;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -200,7 +214,11 @@ export function OrderForm({
         {
           method: isEdit ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(form),
+          body: JSON.stringify({
+        ...form,
+        labor_description: form.labor_description.trim(),
+        labor_amount: laborAmount,
+      }),
         },
       );
       const data = await res.json();
@@ -233,6 +251,8 @@ export function OrderForm({
     ? {
         ...initialOrder,
         ...form,
+        labor_description: form.labor_description.trim(),
+        labor_amount: laborAmount,
         parts: form.parts.map((part, index) => ({
           id: index,
           order_id: initialOrder.id,
@@ -436,8 +456,33 @@ export function OrderForm({
                   ))}
                 </tbody>
               </table>
-              <div className="total-line">Total {formatBRL(partsTotal)}</div>
+              <div className="total-line">Total peças {formatBRL(piecesTotal)}</div>
             </div>
+          )}
+
+          <div className="grid-2" style={{ marginTop: 14 }}>
+            <div className="field">
+              <label htmlFor="labor_description">Mão de obra</label>
+              <input
+                id="labor_description"
+                value={form.labor_description}
+                onChange={(e) => update("labor_description", e.target.value)}
+                placeholder="Ex.: troca de placa, configuração, visita técnica"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="labor_amount">Valor da mão de obra</label>
+              <input
+                id="labor_amount"
+                inputMode="decimal"
+                value={form.labor_amount}
+                onChange={(e) => update("labor_amount", e.target.value)}
+                placeholder="Deixe vazio se não houver"
+              />
+            </div>
+          </div>
+          {laborAmount > 0 && (
+            <div className="total-line">Total {formatBRL(grandTotal)}</div>
           )}
         </section>
 
@@ -558,7 +603,17 @@ export function OrderForm({
           </div>
           <div className="summary-row">
             <span>Peças</span>
-            <strong>{formatBRL(partsTotal)}</strong>
+            <strong>{formatBRL(piecesTotal)}</strong>
+          </div>
+          {laborAmount > 0 && (
+            <div className="summary-row">
+              <span>{form.labor_description.trim() || "Mão de obra"}</span>
+              <strong>{formatBRL(laborAmount)}</strong>
+            </div>
+          )}
+          <div className="summary-row">
+            <span>Total</span>
+            <strong>{formatBRL(grandTotal)}</strong>
           </div>
         </div>
 

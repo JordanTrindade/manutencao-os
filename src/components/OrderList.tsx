@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { formatBRL, formatDateTimeBR } from "@/lib/format";
+import { formatBRL, formatDateTimeBR, partsTotal } from "@/lib/format";
 import type { ServiceOrder } from "@/lib/types";
 
 type StatusFilter = "todas" | ServiceOrder["status"];
@@ -140,16 +140,13 @@ export function OrderList({
                 <th>Equipamento</th>
                 <th>Serviço</th>
                 <th>Status</th>
-                <th>Peças</th>
+                <th>Total</th>
               </tr>
             </thead>
             <tbody>
               {visible.map((order) => {
                 const label = statusLabel(order.status);
-                const partsTotal = (order.parts || []).reduce(
-                  (sum, part) => sum + part.part_price * part.quantity,
-                  0,
-                );
+                const total = partsTotal(order.parts) + Math.max(0, order.labor_amount || 0);
                 return (
                   <tr
                     key={order.id}
@@ -179,7 +176,7 @@ export function OrderList({
                     <td>
                       <span className={label.className}>{label.text}</span>
                     </td>
-                    <td className="num">{formatBRL(partsTotal)}</td>
+                    <td className="num">{formatBRL(total)}</td>
                   </tr>
                 );
               })}

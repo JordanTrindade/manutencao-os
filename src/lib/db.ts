@@ -51,6 +51,8 @@ const ORDER_SELECT = `
   delivery_rg,
   delivery_date,
   status,
+  labor_description,
+  labor_amount,
   created_at,
   updated_at,
   order_parts (
@@ -94,6 +96,8 @@ function mapOrder(row: OrderRow): ServiceOrder {
     ...order,
     id: num(order.id),
     signature_data: order.signature_data ?? null,
+    labor_description: order.labor_description ?? "",
+    labor_amount: num(order.labor_amount),
     parts: (order_parts ?? [])
       .map(mapOrderPart)
       .sort((a, b) => a.id - b.id),
@@ -121,6 +125,8 @@ function orderPayload(input: ServiceOrderInput, now: string) {
     delivery_rg: input.delivery_rg?.trim() || "",
     delivery_date: input.delivery_date || "",
     status: input.status || "aberta",
+    labor_description: input.labor_description?.trim() || "",
+    labor_amount: Math.max(0, Number(input.labor_amount) || 0),
     updated_at: now,
   };
 }

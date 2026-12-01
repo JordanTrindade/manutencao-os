@@ -25,3 +25,22 @@ export function formatDateTimeBR(value?: string | null): string {
 export function todayISODate(): string {
   return new Date().toISOString().slice(0, 10);
 }
+
+export function parseMoney(value: string | number | null | undefined): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  }
+  const raw = String(value ?? "").trim().replace(/\s/g, "");
+  if (!raw) return 0;
+  const normalized = raw.includes(",")
+    ? raw.replace(/\./g, "").replace(",", ".")
+    : raw;
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+}
+
+export function partsTotal(
+  parts: { part_price: number; quantity: number }[] | undefined,
+): number {
+  return (parts ?? []).reduce((sum, part) => sum + part.part_price * part.quantity, 0);
+}

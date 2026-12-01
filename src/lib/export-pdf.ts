@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { formatBRL, formatDateBR, formatDateTimeBR } from "./format";
+import { formatBRL, formatDateBR, formatDateTimeBR, partsTotal } from "./format";
 import type { ServiceOrder } from "./types";
 
 export async function exportOrderPdf(order: ServiceOrder) {
@@ -46,18 +46,25 @@ export async function exportOrderPdf(order: ServiceOrder) {
   section("Solução / Peças");
   line(order.solution_notes || "Sem notas de solução.");
   const parts = order.parts || [];
+  const pieces = partsTotal(parts);
+  const labor = Math.max(0, Number(order.labor_amount) || 0);
+  const laborLabel = order.labor_description?.trim() || "Mão de obra";
+
   if (parts.length === 0) {
     line("Nenhuma peça trocada.");
   } else {
-    let total = 0;
     for (const part of parts) {
       const subtotal = part.part_price * part.quantity;
-      total += subtotal;
       line(
         `• ${part.part_name} × ${part.quantity} — ${formatBRL(part.part_price)} (subtotal ${formatBRL(subtotal)})`,
       );
     }
-    line(`Total peças: ${formatBRL(total)}`, 11, "bold");
+    line(`Total peças: ${formatBRL(pieces)}`, 11, "bold");
+  }
+
+  if (labor > 0) {
+    line(`${laborLabel}: ${formatBRL(labor)}`, 11, "bold");
+    line(`Total: ${formatBRL(pieces + labor)}`, 12, "bold");
   }
 
   section("Entrega / Recolhimento");
